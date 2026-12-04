@@ -32,6 +32,16 @@ extern const short AmbeHOCb5Q12[32][4];
 extern const short AmbeHOCb6Q12[16][4];
 extern const short AmbeHOCb7Q12[16][4];
 extern const short AmbeHOCb8Q12[8][4];
+/* D-STAR AMBE 3600x2400 (mbelib's AmbePlus*) */
+extern const short DstarDgQ12[64];
+extern const short DstarPRBA24Q12[512][3];
+extern const short DstarPRBA58Q12[128][4];
+extern const short DstarHOCb5Q12[16][4];
+extern const short DstarHOCb6Q12[16][4];
+extern const short DstarHOCb7Q12[16][4];
+extern const short DstarHOCb8Q12[16][4];
+extern const unsigned char DstarLtable[126];
+extern const unsigned int DstarW0Q32[126]; /* w0 as a phase step, 2^32 = 2 pi */
 extern const short AmbeLog2Q12[257];      /* log2(1 + i / 256) x 4096 */
 extern const unsigned short AmbeExp2Q15[257]; /* 2^(i / 256) x 32768 */
 /* the integer encoder */
