@@ -442,6 +442,66 @@ void ambe_dec_init(ambe_decoder *d)
     reset_voice(d);
 }
 
+/* A voice frame (not a tone) into out: AMBE+2's 49 bits, or D-STAR's (dstar: its parameters, no silence frames) */
+static int voice_frame(ambe_decoder *d, const uint8_t d49[49], int errs, int dstar, int32_t *out)
+{
+    int kind;
+    ambe_parms *cur = &d->cur, *prev = &d->prev;
+    int b0 = (d49[0] << 6) | (d49[1] << 5) | (d49[2] << 4) | (d49[3] << 3) | (d49[37] << 2) | (d49[38] << 1) |
+             d49[39];
+    int silence = !dstar && (b0 == 124 || b0 == 125);
+    if (silence) {
+        d->keep = *prev;
+    }
+    int bad;
+    PROF(13, bad = dstar ? ambe_dstar_decode_parms(d49, cur, prev) : ambe_decode_parms(d49, cur, prev));
+    if (bad == 2) { /* erasure (b0 120..123): a lost frame a repeater or the network filled in; as DVSI, the last
+                       frame again (mbelib mutes it: a 60 ms gap and the voice starting again from nothing) */
+        *cur = *prev;
+        cur->repeat++;
+        bad = 0;
+    } else if (bad == 3) {
+        cur->repeat = 0;
+    } else if (errs > 3) {
+        *cur = *prev;
+        cur->repeat++;
+    } else {
+        cur->repeat = 0;
+    }
+    if (bad == 0 && cur->repeat <= 3) {
+        *prev = silence ? d->keep : *cur;
+        if (silence) {
+            for (int l = 0; l < 58; l++) {
+                cur->Ml[l] >>= 2; /* SILENCE_GAIN 0.25 */
+            }
+        }
+        PROF(13, spectral_amp_enhance(cur));
+        PROF(14, synth_voiced(d, cur, &d->prev_enh, out));
+        PROF(15, synth_noise(d, cur, out));
+        d->prev_enh = *cur;
+        tone_off(d, out);
+        kind = cur->repeat ? 'R' : 'V';
+    } else {
+        reset_voice(d);
+        tone_off(d, out);
+        kind = bad == 2 ? 'E' : bad == 3 ? 'T' : 'M';
+    }
+    return kind;
+}
+
+/* out (Q4) -> the high pass -> 16-bit PCM */
+static void to_pcm(ambe_decoder *d, int32_t *out, int16_t pcm[AMBE_N])
+{
+    for (int n = 0; n < N; n++) {
+        out[n] <<= 4; /* Q4 -> Q8 */
+    }
+    highpass(d, out);
+    for (int n = 0; n < N; n++) {
+        int32_t v = (out[n] + 128) >> 8;
+        pcm[n] = (int16_t)(v > 32760 ? 32760 : v < -32760 ? -32760 : v);
+    }
+}
+
 int ambe_dec_frame(ambe_decoder *d, const uint8_t in9[9], int16_t pcm[AMBE_N])
 {
     uint8_t d49[49];
@@ -459,54 +519,19 @@ int ambe_dec_frame(ambe_decoder *d, const uint8_t in9[9], int16_t pcm[AMBE_N])
         tone_frame(d, freqs, nf, peak, out);
         kind = 'T';
     } else {
-        ambe_parms *cur = &d->cur, *prev = &d->prev;
-        int b0 = (d49[0] << 6) | (d49[1] << 5) | (d49[2] << 4) | (d49[3] << 3) | (d49[37] << 2) | (d49[38] << 1) |
-                 d49[39];
-        int silence = b0 == 124 || b0 == 125;
-        if (silence) {
-            d->keep = *prev;
-        }
-        int bad;
-        PROF(13, bad = ambe_decode_parms(d49, cur, prev));
-        if (bad == 2) { /* erasure (b0 120..123): a lost frame a repeater or the network filled in; as DVSI, the last
-                           frame again (mbelib mutes it: a 60 ms gap and the voice starting again from nothing) */
-            *cur = *prev;
-            cur->repeat++;
-            bad = 0;
-        } else if (bad == 3) {
-            cur->repeat = 0;
-        } else if (errs > 3) {
-            *cur = *prev;
-            cur->repeat++;
-        } else {
-            cur->repeat = 0;
-        }
-        if (bad == 0 && cur->repeat <= 3) {
-            *prev = silence ? d->keep : *cur;
-            if (silence) {
-                for (int l = 0; l < 58; l++) {
-                    cur->Ml[l] >>= 2; /* SILENCE_GAIN 0.25 */
-                }
-            }
-            PROF(13, spectral_amp_enhance(cur));
-            PROF(14, synth_voiced(d, cur, &d->prev_enh, out));
-            PROF(15, synth_noise(d, cur, out));
-            d->prev_enh = *cur;
-            tone_off(d, out);
-            kind = cur->repeat ? 'R' : 'V';
-        } else {
-            reset_voice(d);
-            tone_off(d, out);
-            kind = bad == 2 ? 'E' : bad == 3 ? 'T' : 'M';
-        }
+        kind = voice_frame(d, d49, errs, 0, out);
     }
-    for (int n = 0; n < N; n++) {
-        out[n] <<= 4; /* Q4 -> Q8 */
-    }
-    highpass(d, out);
-    for (int n = 0; n < N; n++) {
-        int32_t v = (out[n] + 128) >> 8;
-        pcm[n] = (int16_t)(v > 32760 ? 32760 : v < -32760 ? -32760 : v);
-    }
+    to_pcm(d, out, pcm);
+    return kind;
+}
+
+int ambe_dec_frame_dstar(ambe_decoder *d, const uint8_t in9[9], int16_t pcm[AMBE_N])
+{
+    uint8_t d49[49];
+    int errs = ambe_dstar_decode_frame(in9, d49);
+    int32_t out[N];
+    memset(out, 0, sizeof(out));
+    int kind = voice_frame(d, d49, errs, 1, out); /* tone frames ('T') are silent */
+    to_pcm(d, out, pcm);
     return kind;
 }

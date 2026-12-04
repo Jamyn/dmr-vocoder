@@ -18,6 +18,13 @@ DMR 用的 AMBE+2 半速率声码器（3600x2450：每 20 ms 一帧，49 bit 参
 - 算法：`docs/algorithm.md`
 - 研究过程、试过的做法和数字：`docs/notes.md`
 
+**D-STAR（AMBE 3600x2400，只有解码）**：D-STAR 用的是更早的 AMBE，每帧同样 72 比特（49 比特参数 + Golay），
+但参数的比特位置、码表（mbelib 的 `AmbePlus*`，这里叫 `Dstar*`）和基音公式不同，交织按 D-STAR 空中的字节（每字节低位先发，
+dsd 的 dW/dX）。帧的纠错、谱幅度的解码和合成和 AMBE+2 共用：`ambe_dstar_decode_frame()`、`ambe_dstar_decode_parms()`、
+`ambe_dec_frame_dstar()`，只有 C 定点版。DVSI 的测试包里没有 D-STAR 的速率（72 比特的 r1/11/16/33/35/39/48 都解不出），
+所以对照的是 mbelib：`python py/dstar_check.py <ircDDBGateway 的 .ambe>`（Golay 纠错数、每帧能量的相关；ircDDBGateway
+的 en_GB 2444 帧：0 纠错，相关 0.987）。D-STAR 的单音帧当静音。
+
 ## 目录
 
 | 路径 | 内容 |
@@ -25,6 +32,7 @@ DMR 用的 AMBE+2 半速率声码器（3600x2450：每 20 ms 一帧，49 bit 参
 | `c/ambe/` | 定点声码器：`ambe.h` 是接口，`ambe_enc.c` / `ambe_dec.c` / `ambe_parms.c` / `ambe_frame.c`，表 `ambe_tables.c`（`py/gen_c_tables.py` 生成） |
 | `c/ref/` | 双精度参考版，同样的接口 |
 | `c/test/ambe_cli.c` | 命令行：`ambe_cli enc in.raw out.bit` / `ambe_cli dec in.bit out.raw` |
+| `c/test/dstar_cli.c`、`c/test/dstar_mbelib.c` | D-STAR 帧文件（9 字节一帧，可带 `AMBE` 头）→ PCM：我们的解码器 / mbelib 的，`py/dstar_check.py` 对比 |
 | `c/analysis.c` | 给 Python 编码器加速的谐波拟合（ctypes 调用，快约 15 倍） |
 | `c/pesq_main.c` | PESQ 命令行 |
 | `c/stack_tramp.S` | 电台测试用的换栈跳板（汇编结果嵌在 `py/radio_link.py` 里） |

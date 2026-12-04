@@ -45,6 +45,11 @@ void ambe_parms_init(ambe_parms *p);
 /* 0 voice / silence, 2 erasure, 3 tone; updates prev as mbelib (py decode_parms, unvc_scale False) */
 int ambe_decode_parms(const uint8_t d49[49], ambe_parms *cur, ambe_parms *prev);
 
+/* D-STAR's AMBE 3600x2400: a voice frame's 9 bytes as on air (each byte LSB first) -> its 49 bits (the bit errors
+   corrected in C0 and C1 returned), and the parameters (0, or 3: a tone frame) */
+int ambe_dstar_decode_frame(const uint8_t in9[9], uint8_t d49[49]);
+int ambe_dstar_decode_parms(const uint8_t d49[49], ambe_parms *cur, ambe_parms *prev);
+
 /* ---- decoder (ambe_dec.c) ---- */
 
 typedef struct {
@@ -60,6 +65,8 @@ typedef struct {
 void ambe_dec_init(ambe_decoder *d);
 /* 9 bytes -> 160 samples; returns the frame kind: 'V' voice, 'R' repeat, 'E' erasure, 'T' tone, 'M' muted */
 int ambe_dec_frame(ambe_decoder *d, const uint8_t in9[9], int16_t out[AMBE_N]);
+/* The same for a D-STAR voice frame (9 bytes as on air); D-STAR tone frames are played as silence */
+int ambe_dec_frame_dstar(ambe_decoder *d, const uint8_t in9[9], int16_t out[AMBE_N]);
 
 /* ---- encoder (ambe_enc.c) ---- */
 
