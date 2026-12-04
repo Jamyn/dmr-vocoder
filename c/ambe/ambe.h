@@ -45,10 +45,15 @@ void ambe_parms_init(ambe_parms *p);
 /* 0 voice / silence, 2 erasure, 3 tone; updates prev as mbelib (py decode_parms, unvc_scale False) */
 int ambe_decode_parms(const uint8_t d49[49], ambe_parms *cur, ambe_parms *prev);
 
-/* D-STAR's AMBE 3600x2400: a voice frame's 9 bytes as on air (each byte LSB first) -> its 49 bits (the bit errors
-   corrected in C0 and C1 returned), and the parameters (0, or 3: a tone frame) */
+/* D-STAR's AMBE 3600x2400: a voice frame's 9 bytes as on air (each byte LSB first) -> its 49 bits (returned: the bit
+   errors corrected in C0 and C1, plus 1 if C1's 24th bit, its parity, is wrong: MMDVMHost's count of the 48), and the
+   parameters (0, or 3: a tone frame) */
 int ambe_dstar_decode_frame(const uint8_t in9[9], uint8_t d49[49]);
 int ambe_dstar_decode_parms(const uint8_t d49[49], ambe_parms *cur, ambe_parms *prev);
+/* ... and back: the 49 bits -> 9 bytes as sent; b[0..8] (b0 7 bits, b1 4, b2 6, b3 9, b4 7, b5 - b7 4, b8 3) -> the
+   49 bits */
+void ambe_dstar_encode_frame(const uint8_t d49[49], uint8_t out9[9]);
+void ambe_dstar_pack_b(const int b[9], uint8_t d49[49]);
 
 /* ---- decoder (ambe_dec.c) ---- */
 
@@ -91,9 +96,12 @@ typedef struct {
     int have_level, last_raw;
     /* quantizer: the decoder mirror */
     ambe_parms qcur, qprev;
+    int dstar;                   /* D-STAR's AMBE 3600x2400 (ambe_enc_init_dstar()), else AMBE+2 */
 } ambe_encoder;
 
 void ambe_enc_init(ambe_encoder *e);
+/* the same encoder for D-STAR (AMBE 3600x2400: the frames as sent; no speech: D-STAR's standard silence frame) */
+void ambe_enc_init_dstar(ambe_encoder *e);
 /* 160 input samples in; a frame out (returns 1) once the look-ahead is there: the output lags the input by
    AMBE_ENC_DELAY frames. At the end, push AMBE_ENC_DELAY frames of zeros to get the last ones. */
 #define AMBE_ENC_DELAY 1

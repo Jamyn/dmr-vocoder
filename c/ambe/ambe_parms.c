@@ -177,6 +177,21 @@ static const uint8_t DSTAR_B6[4] = {27, 28, 29, 30};
 static const uint8_t DSTAR_B7[4] = {31, 32, 33, 34};
 static const uint8_t DSTAR_B8[3] = {35, 36, 37};
 
+void ambe_dstar_pack_b(const int b[9], uint8_t d49[49])
+{
+    static const uint8_t *const pos[9] = {DSTAR_B0, DSTAR_B1, DSTAR_B2, DSTAR_B3, DSTAR_B4,
+                                          DSTAR_B5, DSTAR_B6, DSTAR_B7, DSTAR_B8};
+    static const uint8_t len[9] = {7, 4, 6, 9, 7, 4, 4, 4, 3};
+    for (int i = 0; i < 49; i++) {
+        d49[i] = 0; /* bit 24: not used */
+    }
+    for (int f = 0; f < 9; f++) {
+        for (int i = 0; i < len[f]; i++) {
+            d49[pos[f][i]] = (uint8_t)((b[f] >> (len[f] - 1 - i)) & 1);
+        }
+    }
+}
+
 int ambe_dstar_decode_parms(const uint8_t d49[49], ambe_parms *cur, ambe_parms *prev)
 {
     cur->repeat = prev->repeat;
