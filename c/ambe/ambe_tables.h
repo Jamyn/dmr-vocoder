@@ -49,7 +49,7 @@ extern const short AmbeCos2048Q15[513];   /* cos(2 pi i / 2048) x 32768 (32767 a
 extern const short AmbeHammingQ15[256];   /* the analysis window */
 extern const short AmbeWi2Q15[301];       /* the pitch window w_I^2, / its peak */
 extern const short AmbeLpfQ15[21];        /* the 1 kHz low-pass of the pitch */
-extern const short AmbeWinTQ12[2049];     /* the analysis window's transform, real, 32 a bin, / its peak */
+extern const short AmbeWinTQ12[1793];     /* even transform, zero offset at 896, 32 steps per 1024-point bin */
 extern const int AmbeW0BinsQ16[120];      /* f0 of b0 in 1024-point bins, Q16 */
 extern const int AmbeLogPQ16[217];        /* ln P of the pitch grid P = 20 + i / 2 */
 extern const short AmbePmQ14[217];        /* P max(w_I^2) */

@@ -268,21 +268,24 @@ static AMBE_RAM void harmonic_fit(const int16_t *sr, const int16_t *si, uint32_t
             k1 = NBINS - 1;
         }
         uint32_t en = k1 >= k0 ? spec_e[k1 + 1] - spec_e[k0] : 0;
-        /* W at the nearest of 64 points a bin from l w0; a bin further is 64 points further. The bins of a
-           harmonic are within w0 / 2 <= 27 bins: never past the table. */
-        int kc = (int)(c >> 16), k = k0;
-        const short *w = WINT + ((c - ((uint32_t)k << 16) + (1u << (TSH - 1))) >> TSH);
-        for (; k <= k1 && k <= kc; k++, w -= 1 << (16 - TSH)) { /* below l w0 */
-            nr += *w * sr[k];
-            ni += *w * si[k];
-            ww += (uint32_t)(*w * *w);
-        }
-        if (k <= k1) {
-            w = WINT + ((((uint32_t)k << 16) - c + (1u << (TSH - 1))) >> TSH);
-            for (; k <= k1; k++, w += 1 << (16 - TSH)) { /* above */
-                nr += *w * sr[k];
-                ni += *w * si[k];
-                ww += (uint32_t)(*w * *w);
+        /* W at the nearest table point from l w0, its centre at 896. A harmonic's bins are within w0 / 2 <= 27
+           1024-point bins: never past the table. Halfway between two points, both sides round away from the centre. */
+        const int half = 1 << (TSH - 1);
+        if ((c & (2 * half - 1)) != half) {
+            int idx = 896 + (int)((c + half) >> TSH) - (k0 << (16 - TSH));
+            for (int k = k0; k <= k1; k++, idx -= 1 << (16 - TSH)) {
+                int32_t w = WINT[idx];
+                nr += w * sr[k];
+                ni += w * si[k];
+                ww += (uint32_t)(w * w);
+            }
+        } else {
+            for (int k = k0; k <= k1; k++) {
+                int32_t delta = (int32_t)c - (k << 16);
+                int32_t w = WINT[896 + ((iabs(delta) + half) >> TSH)];
+                nr += w * sr[k];
+                ni += w * si[k];
+                ww += (uint32_t)(w * w);
             }
         }
         uint32_t p = projection(nr, ni, ww);

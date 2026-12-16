@@ -83,8 +83,9 @@ def main():
     # the analysis window's transform without its linear phase (real, even), 64 points a bin, / its peak, Q12
     n = np.arange(256) - 127.5
     # 32 points a 1024-point bin (64 gave no better fits, at twice the RAM)
-    wa = [np.sum(ham * np.cos(2 * math.pi * i / 32768 * n)) for i in range(32 * 64 + 1)]
-    out.append(array("AmbeWinTQ12", "short", [int(round(4096 * v / wa[0])) for v in wa]))
+    wa = [np.sum(ham * np.cos(2 * math.pi * i / 32768 * n)) for i in range(897)]
+    wa = wa[:0:-1] + wa  # centre at index 896
+    out.append(array("AmbeWinTQ12", "short", [int(round(4096 * v / wa[896])) for v in wa]))
     out.append(array("AmbeW0BinsQ16", "int", [int(round(f * 1024 * 65536)) for f in T.AmbeW0table]))
     # the pitch tracker's grid P = 20 .. 128 in half samples
     P = np.arange(20, 128.25, 0.5)
