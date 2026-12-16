@@ -769,7 +769,7 @@ static const short *hoc_table(int i, int c)
 /* the decoder's residual T(1..L) = A24 G(2..4) + A58 G(5..8) + sum_i H_i HOC_i, every column centred (the
    decoder takes out the mean of T); Q12 */
 typedef struct {
-    int32_t A24[57][4], A58[57][4], H[4][57][4];
+    int32_t A24[57][4], A58[57][4], H[57][4];
     int hn[4];
 } recon_t;
 
@@ -787,6 +787,8 @@ static void recon_matrices(int L, recon_t *R)
             Cg[2 * i + 1][m] = ((CR[2 * i][m] - CR[2 * i + 1][m]) * 1448) >> 12;
         }
     }
+    /* a row belongs to one HOC block, so H keeps that block's columns only. They need no centring: for
+       every L = 9 .. 56 the sum of an H column is within -L .. L exclusive, so its mean truncates to 0 */
     memset(R, 0, sizeof(*R));
     int s = 0;
     for (int i = 0; i < 4; i++) {
@@ -809,26 +811,20 @@ static void recon_matrices(int L, recon_t *R)
                 }
             }
             for (int c = 0; c < n; c++) {
-                R->H[i][row][c] = idct[2 + c];
+                R->H[row][c] = idct[2 + c];
             }
         }
         s += J;
     }
     for (int c = 0; c < 4; c++) {
-        int32_t m24 = 0, m58 = 0, mh[4] = {0};
+        int32_t m24 = 0, m58 = 0;
         for (int l = 0; l < L; l++) {
             m24 += R->A24[l][c];
             m58 += R->A58[l][c];
-            for (int i = 0; i < 4; i++) {
-                mh[i] += R->H[i][l][c];
-            }
         }
         for (int l = 0; l < L; l++) {
             R->A24[l][c] -= m24 / L;
             R->A58[l][c] -= m58 / L;
-            for (int i = 0; i < 4; i++) {
-                R->H[i][l][c] -= mh[i] / L;
-            }
         }
     }
 }
@@ -907,7 +903,7 @@ static int32_t hoc_dot(const int32_t h[4], const short *v)
    b3 among its 32 best unweighted entries, b4 among its 16 best, every pair; then each block's HOC given the rest */
 static void weighted(int *b, const int32_t *r, const int32_t *log2ml, int L)
 {
-    recon_t *Rp = (recon_t *)ambe_scratch; /* 1372 words, then e24, e58 */
+    recon_t *Rp = (recon_t *)ambe_scratch; /* 688 words */
     PROF(9, recon_matrices(L, Rp));
 #define R (*Rp)
     int32_t mx = log2ml[1], rm = 0;
@@ -921,9 +917,13 @@ static void weighted(int *b, const int32_t *r, const int32_t *log2ml, int L)
         uint32_t v = exp2_q12((log2ml[l + 1] - mx) / 2, 15);
         w[l] = (int32_t)(v > 32767 ? 32767 : v);
         rc[l] = r[l + 1] - rm;
-        target[l] = rc[l];
-        for (int i = 0; i < 4; i++) {
-            target[l] -= hoc_dot(R.H[i][l], hoc_table(i, b[5 + i]));
+    }
+    int row = 0;
+    for (int i = 0; i < 4; i++) {
+        const short *h = hoc_table(i, b[5 + i]);
+        int end = row + AmbeLmprbl[L][i];
+        for (; row < end; row++) {
+            target[row] = rc[row] - hoc_dot(R.H[row], h);
         }
     }
     int32_t G[4][4], g[4];
@@ -981,24 +981,19 @@ static void weighted(int *b, const int32_t *r, const int32_t *log2ml, int L)
         base[l] = rc[l] - ((R.A24[l][0] * v[0] + R.A24[l][1] * v[1] + R.A24[l][2] * v[2]) >> 12) -
                   ((R.A58[l][0] * u[0] + R.A58[l][1] * u[1] + R.A58[l][2] * u[2] + R.A58[l][3] * u[3]) >> 12);
     }
+    /* a block's columns are 0 outside its own rows: each is fitted on those rows alone */
+    row = 0;
     for (int i = 0; i < 4; i++) {
-        if (R.hn[i] == 0) {
+        int start = row, n = R.hn[i];
+        row += AmbeLmprbl[L][i];
+        if (!n) {
             continue;
         }
-        int32_t rest[57];
-        for (int l = 0; l < L; l++) {
-            rest[l] = base[l];
-            for (int m = 0; m < 4; m++) {
-                if (m != i) {
-                    rest[l] -= hoc_dot(R.H[m][l], hoc_table(m, b[5 + m]));
-                }
-            }
-        }
         int32_t Gh[4][4], gh[4], bv = 0;
-        gram(w, R.H[i], 4, rest, L, Gh, gh);
+        gram(w + start, R.H + start, n, base + start, row - start, Gh, gh);
         int bc = -1;
         for (int c = 0; c < rate->hoc_n[i]; c++) {
-            int32_t q = quad(Gh, gh, hoc_table(i, c), 4);
+            int32_t q = quad(Gh, gh, hoc_table(i, c), n);
             if (bc < 0 || q < bv) {
                 bv = q;
                 bc = c;
