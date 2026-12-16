@@ -24,6 +24,12 @@
 #define PROF(i, x) x
 #endif
 
+#if defined(__GNUC__) && !defined(__clang__)
+#define UNROLL4 _Pragma("GCC unroll 4") /* the next loop */
+#else
+#define UNROLL4
+#endif
+
 #define N AMBE_N
 #define NW 256
 #ifndef AMBE_FSH
@@ -369,6 +375,7 @@ static AMBE_RAM void compute_E(const ambe_encoder *e, long k, int32_t *E)
     for (int t = 20; t <= NI / 2 + 1; t += 4) { /* the lags of P >= 20, 20 .. 151, four at a time */
         int32_t c0 = 0, c1 = 0, c2 = 0, c3 = 0;
         const int16_t *p = y + t;
+        UNROLL4
         for (int i = 0; i + t < NI; i++) {
             int32_t v = y[i];
             c0 += v * p[i];
@@ -859,6 +866,7 @@ static AMBE_RAM int32_t quad(int32_t G[4][4], const int32_t *g, const short *v, 
     int32_t s = 0;
     for (int c = 0; c < n; c++) {
         int32_t gv = 0;
+        UNROLL4
         for (int d = 0; d < n; d++) {
             gv += mulq12s(G[c][d], v[d]);
         }
