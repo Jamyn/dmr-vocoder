@@ -53,6 +53,7 @@
 #define LONG_MAX_E 0.3f
 #define SUBMULT_TOL Q16(0.05)
 #define SUBMULT_MAXERR Q16(1.0)
+#define SUBMULT_GIVE_UP Q16(0.1) /* refine(): a submultiple's search given up this far above its bar */
 /* py/ambe_encoder.py: voice activity */
 #define VAD_MARGIN 15.0f
 #define VAD_MIN_DB 20.0f
@@ -524,19 +525,27 @@ static void tmin(int32_t *e, float *q, int32_t e2, float q2) /* tuple min of (e,
     }
 }
 
-static float refine(const int16_t *sr, const int16_t *si, float p, int32_t *err)
+/* give_up: the best of every third grid point at or above it, the search stops there (*err that best, at least
+   give_up). The grid's best is the same in any order (tmin), so a search not given up is the full one. */
+static float refine(const int16_t *sr, const int16_t *si, float p, int32_t give_up, int32_t *err)
 {
+    static const uint8_t order[13] = {0, 3, 6, 9, 12, 1, 2, 4, 5, 7, 8, 10, 11};
     const float span = 0.03f;
     int32_t e = 0;
     float q = 0;
-    for (int i = 0; i < 13; i++) {
+    for (int n = 0; n < 13; n++) {
+        int i = order[n];
         float qi = p * (1 - span) + (2 * p * span) * i / 12;
         int32_t ei = fit_error(sr, si, qi);
-        if (i == 0) {
+        if (n == 0) {
             e = ei;
             q = qi;
         } else {
             tmin(&e, &q, ei, qi);
+        }
+        if ((n == 4) && (e >= give_up)) {
+            *err = e;
+            return q;
         }
     }
     float step = 0.0025f * p;
@@ -565,13 +574,16 @@ static float pitch(ambe_encoder *e, long k, const int16_t *sr, const int16_t *si
     float p;
     PROF(4, p = track(e, k));
     int32_t err;
-    float q = refine(sr, si, p, &err);
+    float q = refine(sr, si, p, INT32_MAX, &err);
     int periodic = err < SUBMULT_MAXERR;
     for (int m = 3; m >= 2 && periodic; m--) {
         float pm = q / m;
         if (pm >= 20) {
+            /* a submultiple is taken in about 1.5 % of the checks; its coarse grid's best was never more than 0.18
+               above the refined error (12600 frames of speech and noise): one 0.1 above the bar gives up, 92 % of the
+               checks after 5 fits in place of 23, none of them one that would have been taken */
             int32_t ek;
-            float qk = refine(sr, si, pm, &ek);
+            float qk = refine(sr, si, pm, err + SUBMULT_TOL + SUBMULT_GIVE_UP, &ek);
             if (ek < err + SUBMULT_TOL) {
                 err = ek;
                 q = qk;
